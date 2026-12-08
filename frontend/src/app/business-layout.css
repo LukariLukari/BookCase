@@ -1237,6 +1237,44 @@ html:not([data-theme="dark"]) .business-main .finance-day-group>header {
   flex-shrink: 0;
 }
 
+/* Account filters in the book panel: one scrollable row instead of wrapping onto several lines. */
+.finance-book-search .finance-account-filters {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.finance-book-search .finance-account-filter-scroll {
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 2px 2px 4px;
+}
+
+.finance-book-search .finance-account-filter-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.finance-book-search .finance-account-filter {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px !important;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.finance-book-search .finance-account-filter-more {
+  width: 32px;
+  padding: 4px;
+}
+
+.finance-book-search .finance-account-filter-more svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
 .finance-header-actions {
   display: flex;
   align-items: center;

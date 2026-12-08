@@ -139,11 +139,11 @@ export default function TransactionEntry({ form, accounts, categories, saving, e
             <div className="finance-entry-date"><FinanceDatePicker compact label="Chọn ngày giao dịch" value={form.date} onChange={date => change({ date })} /></div>
           </div>
           <div className="finance-entry-keypad" aria-label="Bàn phím nhập khoản tiền">
-            {['1', '2', '3'].map(key)}
+            {['7', '8', '9'].map(key)}
             <button type="button" data-sound="input" onClick={() => press('backspace')} aria-label="Xóa một số" className="finance-entry-key finance-entry-delete"><Delete /></button>
             {['4', '5', '6'].map(key)}
             <button type="button" data-sound="money" onClick={() => save(false)} aria-label="Thêm giao dịch và tiếp tục" className="finance-entry-key finance-entry-add">{saving ? <Loader2 className="animate-spin" /> : <Plus />}</button>
-            {['7', '8', '9', '000', '0', '.'].map(key)}
+            {['1', '2', '3', '000', '0', '.'].map(key)}
             <button type="submit" data-sound="complete" aria-label="Hoàn thành thêm giao dịch" className="finance-entry-key finance-entry-done">{saving ? <Loader2 className="animate-spin" /> : <Check />}</button>
           </div>
         </div>
