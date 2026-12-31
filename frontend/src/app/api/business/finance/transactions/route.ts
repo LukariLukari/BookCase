@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRequestUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
+import { querySql } from '@/lib/sql';
+import { bulkEditQuery, parseAmount, parseTransactionDate, type BulkRow } from '@/lib/financeWrite';
 
 const deny = () => NextResponse.json({ detail: 'Phiên đăng nhập không hợp lệ.' }, { status: 401 });
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -26,6 +28,32 @@ export async function DELETE(request: Request) {
   // Wallet balances and statistics are derived from the remaining transactions.
   const result = await prisma.financeTransaction.deleteMany({ where: { userId: user.id, bookId: book.id, id: { in: [...new Set<string>(body.ids)] } } });
   return NextResponse.json({ success: true, deletedCount: result.count });
+}
+
+// Apply the same changes to many transactions at once. Omitted fields stay unchanged.
+export async function PATCH(request: Request) {
+  const user = getRequestUser(request);
+  if (!user) return deny();
+  const bad = (detail: string, status = 400) => NextResponse.json({ detail }, { status });
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body.bookId !== 'string' || !body.bookId || !Array.isArray(body.ids) || !body.ids.length || body.ids.some((id: unknown) => typeof id !== 'string' || !id.trim())) {
+    return bad('Vui lòng chọn sổ và các giao dịch cần sửa.');
+  }
+  const changes = body.changes && typeof body.changes === 'object' ? body.changes : {};
+  const given = (key: string) => changes[key] !== undefined && changes[key] !== null;
+  if (!['accountId', 'categoryId', 'date', 'description', 'amount'].some(given)) return bad('Vui lòng chọn ít nhất một thông tin cần sửa.');
+  const text = (key: string) => given(key) ? String(changes[key]).trim() : null;
+  const date = given('date') ? parseTransactionDate(changes.date) : null;
+  const amount = given('amount') ? parseAmount(changes.amount) : null;
+  if (given('date') && !date) return bad('Ngày giao dịch không hợp lệ.');
+  if (given('amount') && !amount) return bad('Số tiền không hợp lệ.');
+  const { text: sql, values } = bulkEditQuery(user.id, body.bookId, [...new Set<string>(body.ids)], { accountId: text('accountId'), categoryId: text('categoryId'), date, description: text('description'), amount });
+  const [row] = await querySql<BulkRow>(sql, values);
+  if (!row.bookFound) return bad('Không tìm thấy sổ chi tiêu.', 404);
+  if (!row.accountFound) return bad('Tài khoản tiền không thuộc sổ đã chọn.', 404);
+  if (!row.categoryFound) return bad('Vui lòng chọn một danh mục hợp lệ.');
+  if (!row.currencyMatches) return bad('Chỉ đổi được sang khoản tiền cùng loại tiền tệ với các giao dịch đã chọn.');
+  return NextResponse.json({ transactions: row.transactions });
 }
 
 export async function GET(request: NextRequest) {

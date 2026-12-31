@@ -59,6 +59,8 @@ function fixture() {
     'next/server': { NextResponse: { json: (body, options) => Response.json(body, options) } },
     '@/lib/auth': { getRequestUser: () => authenticated ? { id: 'owner' } : null },
     '@/lib/db': { prisma },
+    '@/lib/sql': {},
+    '@/lib/financeWrite': {},
   });
   return { rows, prisma, route, insertions: () => insertions };
 }

@@ -5,7 +5,15 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function loadRoute(name, prisma, authenticated = true) {
+function loadModule(file, imports = {}) {
+  const exports = {};
+  const source = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, Date, Number, JSON, require: name => imports[name] });
+  return exports;
+}
+const financeWrite = loadModule('../src/lib/financeWrite.ts', { './financeRead': loadModule('../src/lib/financeRead.ts') });
+
+function loadRoute(name, prisma, authenticated = true, querySql = async () => { throw new Error('Unexpected SQL'); }) {
   const source = fs.readFileSync(new URL(`../src/app/api/business/finance/${name}/route.ts`, import.meta.url), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
@@ -13,6 +21,8 @@ function loadRoute(name, prisma, authenticated = true) {
     'next/server': { NextResponse: { json: (body, options) => Response.json(body, options) } },
     '@/lib/auth': { getRequestUser: () => authenticated ? { id: 'owner' } : null },
     '@/lib/db': { prisma },
+    '@/lib/sql': { querySql },
+    '@/lib/financeWrite': financeWrite,
   };
   vm.runInNewContext(code, { exports, require: name => {
     assert.ok(name in imports, `Unexpected import: ${name}`);
@@ -112,4 +122,42 @@ test('Delete all removes the complete confirmed selection in a single operation'
   assert.equal((await result.json()).deletedCount, 3);
   assert.equal(f.mutations(), 1);
   assert.deepEqual(f.rows().map(row => row.id), ['foreign', 'other-book']);
+});
+
+test('Bulk edits validate input and send one statement scoped to the owner and book', async () => {
+  const calls = [];
+  const ok = { bookFound: true, accountFound: true, categoryFound: true, currencyMatches: true, transactions: [{ id: 'income' }] };
+  let row = ok;
+  const load = authenticated => loadRoute('transactions', fixture().prisma, authenticated, async (text, values) => { calls.push({ text, values }); return [row]; });
+  const patch = (body, authenticated = true) => load(authenticated).PATCH(new Request('https://test.local', { method: 'PATCH', body: JSON.stringify(body) }));
+  const base = { bookId: 'book', ids: ['income', 'income', 'expense'] };
+  assert.equal((await patch({ ...base, changes: { amount: '5' } }, false)).status, 401);
+  for (const body of [null, {}, { ...base, ids: [], changes: { amount: '5' } }, base, { ...base, changes: {} }, { ...base, changes: { amount: '0' } }, { ...base, changes: { amount: 'x' } }, { ...base, changes: { date: '2026-13-01' } }]) {
+    assert.equal((await patch(body)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  const response = await patch({ ...base, changes: { accountId: 'bank', date: '2026-12-25', description: ' ', amount: '12.5' } });
+  assert.deepEqual(await response.json(), { transactions: [{ id: 'income' }] });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(Array.from(calls[0].values), ['owner', 'book', '["income","expense"]', 'bank', null, '2026-12-25T05:00:00.000', '', '12.50']);
+  for (const [flag, status] of [['bookFound', 404], ['accountFound', 404], ['categoryFound', 400], ['currencyMatches', 400]]) {
+    row = { ...ok, [flag]: false, transactions: [] };
+    assert.equal((await patch({ ...base, changes: { accountId: 'usd' } })).status, status);
+  }
+});
+
+test('A single edit uses one statement and never reports a rejected edit as saved', async () => {
+  let row, calls = 0;
+  const route = loadRoute('transactions/[id]', fixture().prisma, true, async () => { calls++; return [row]; });
+  const put = body => route.PUT(new Request('https://test.local', { method: 'PUT', body: JSON.stringify(body) }), { params: Promise.resolve({ id: 'income' }) });
+  const body = { accountId: 'cash', categoryId: 'food', type: 'expense', amount: '30', date: '2026-12-25', description: '' };
+  for (const patch of [{ amount: '-1' }, { date: '' }, { type: 'other' }]) assert.equal((await put({ ...body, ...patch })).status, 400);
+  assert.equal(calls, 0);
+  row = { found: true, currency: 'VND', destinationCurrency: null, categoryFound: true, transactions: [{ id: 'income' }] };
+  assert.equal((await (await put(body)).json()).id, 'income');
+  assert.equal(calls, 1);
+  row = { ...row, transactions: [] };
+  assert.equal((await put(body)).status, 400);
+  row = { ...row, found: false };
+  assert.equal((await put(body)).status, 404);
 });

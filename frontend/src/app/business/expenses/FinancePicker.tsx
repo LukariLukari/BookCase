@@ -134,8 +134,9 @@ const todayValue = () => {
   return dateValue(date.getFullYear(), date.getMonth(), date.getDate());
 };
 
-export function FinanceDatePicker({ value, label, compact = false, onChange }: {
+export function FinanceDatePicker({ value, label, compact = false, emptyLabel = 'Chọn ngày', onChange }: {
   value: string;
+  emptyLabel?: string;
   label: string;
   compact?: boolean;
   onChange: (value: string) => void;
@@ -148,7 +149,7 @@ export function FinanceDatePicker({ value, label, compact = false, onChange }: {
   const selected = toDate(value);
   const display = value
     ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(selected)
-    : 'Chọn ngày';
+    : emptyLabel;
   const year = view.getFullYear();
   const month = view.getMonth();
   const firstDay = new Date(year, month, 1).getDay();
