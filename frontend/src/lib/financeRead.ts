@@ -37,17 +37,18 @@ const selectedBook = (fallback: boolean) => `selected_book AS (
   SELECT "id" FROM "ExpenseBook" WHERE "userId" = (SELECT "id" FROM actor) ${fallback ? '' : 'AND "id" = $2'}
   ORDER BY CASE WHEN "id" = $2 THEN 0 ELSE 1 END, "createdAt" DESC LIMIT 1
 )`;
-const transactions = `COALESCE((SELECT json_agg(item ORDER BY item.date DESC, item."createdAt" DESC, item.id DESC) FROM (
+export const transactionRows = (source: string, where = '') => `COALESCE((SELECT json_agg(item ORDER BY item.date DESC, item."createdAt" DESC, item.id DESC) FROM (
   SELECT t."id", t."type", t."amount"::float8 AS amount, t."currency", t."categoryId",
     COALESCE(NULLIF(c."name", ''), t."category") AS category, c."icon" AS "categoryIcon", c."color" AS "categoryColor",
     COALESCE(t."description", '') AS description, to_char(t."transactionDate", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS date, to_char(t."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
     json_build_object('id', a."id", 'name', a."name", 'type', a."type") AS account,
     CASE WHEN d."id" IS NULL THEN NULL ELSE json_build_object('id', d."id", 'name', d."name", 'type', d."type") END AS "destinationAccount"
-  FROM "FinanceTransaction" t JOIN "MoneyAccount" a ON a."id" = t."accountId" AND a."userId" = t."userId"
+  FROM ${source} t JOIN "MoneyAccount" a ON a."id" = t."accountId" AND a."userId" = t."userId"
   LEFT JOIN "MoneyAccount" d ON d."id" = t."destinationAccountId" AND d."userId" = t."userId"
   LEFT JOIN "FinanceCategory" c ON c."id" = t."categoryId" AND c."userId" = t."userId"
-  WHERE t."userId" = (SELECT "id" FROM actor) AND t."bookId" = (SELECT "id" FROM selected_book)
+  ${where}
 ) item), '[]'::json)`;
+const transactions = transactionRows('"FinanceTransaction"', `WHERE t."userId" = (SELECT "id" FROM actor) AND t."bookId" = (SELECT "id" FROM selected_book)`);
 
 export type FinanceReadKind = 'bootstrap' | 'books' | 'categories' | 'transactions';
 export function financeReadQuery(kind: FinanceReadKind, userId: string, bookId = '') {
@@ -56,6 +57,8 @@ export function financeReadQuery(kind: FinanceReadKind, userId: string, bookId =
   const ctes = [actor, ...(withBooks ? [totals] : []), ...(withTransactions ? [selectedBook(kind === 'bootstrap')] : [])];
   const fields = [
     'EXISTS(SELECT 1 FROM actor) AS authenticated',
+    // Hyperdrive never caches a query that calls now(), so edits are visible at once.
+    'now() AS "readAt"',
     ...(withBooks ? [`${books} AS books`] : []),
     ...(kind === 'bootstrap' || kind === 'categories' ? [`${categories} AS categories`] : []),
     ...(withTransactions ? ['(SELECT "id" FROM selected_book) AS "bookId"', `${transactions} AS transactions`] : []),
